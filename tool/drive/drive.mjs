@@ -34,6 +34,10 @@
 //
 // A step that cannot be done (text not found, no app) prints one line and the run
 // stops there with exit 1; steps after it are not run.
+//
+// What is typed wins over the environment: --log alone drops a DRIVE_URI left from
+// another app. A call the app does not answer in 30 seconds ends the run;
+// DRIVE_TIMEOUT_MS changes that.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -140,6 +144,8 @@ const NAV = (verb, route) => `(() { Element? nav; void v(Element e) { if (nav !=
 const CALL_TIMEOUT_MS = Number(process.env.DRIVE_TIMEOUT_MS) || 30000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const count = (v, what) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new DriveError(`${what} needs a whole number of 1 or more, not "${v}"`); return n; };
+/** The words of a refusal: the bridge sends message, or error as words or as {message}. */
+export const reason = (r) => r.message ?? (typeof r.error === 'string' ? r.error : r.error?.message) ?? JSON.stringify(r).slice(0, 200);
 const isNumber = (s) => /^[0-9.]+$/.test(String(s));
 
 async function connect(uri) {
@@ -160,10 +166,12 @@ async function connect(uri) {
     ws.onerror = () => rej(new DriveError(`cannot connect to ${uri}: is the app still running?`));
   });
   // An app that stops or never answers ends the run with one line, not a hang.
-  const lost = (why) => { for (const p of pending.values()) { clearTimeout(p.timer); p.rej(new DriveError(why)); } pending.clear(); };
+  let gone = null;
+  const lost = (why) => { gone = why; for (const p of pending.values()) { clearTimeout(p.timer); p.rej(new DriveError(why)); } pending.clear(); };
   ws.onclose = () => lost('the app went away in the middle of the run');
   ws.onerror = () => lost('the connection to the app failed in the middle of the run');
   const call = (method, params = {}) => new Promise((res, rej) => {
+    if (gone) { rej(new DriveError(gone)); return; }
     const i = String(++id);
     const timer = setTimeout(() => { pending.delete(i); rej(new DriveError(`the app did not answer ${method} in ${CALL_TIMEOUT_MS / 1000} seconds: is it paused or stopped?`)); }, CALL_TIMEOUT_MS);
     pending.set(i, { res, rej, method, timer });
@@ -207,7 +215,7 @@ export async function run(commands, app, out = console.log) {
     } else if (c === 'key') {
       const at = await app.evalIn(BRIDGE, KEY_CENTRE(a[0]));
       if (at === 'none') throw new DriveError(`NOT FOUND key ${a[0]}`);
-      if (at === 'hidden') throw new DriveError(`NOT FOUND key ${a[0]}: it is in the app but not where a tap reaches (under another page, or scrolled away)`);
+      if (at === 'hidden') throw new DriveError(`NOT FOUND key ${a[0]}: it is in the app but not where a tap reaches (under another page, scrolled away, or its centre takes no touch: then tap a text in it, or use at)`);
       const [x, y] = at.split(',').map(Number);
       await tapAt(x, y); out(`tapped key ${a[0]} @${x},${y}`); await sleep(700);
     } else if (c === 'at') {
@@ -232,14 +240,14 @@ export async function run(commands, app, out = console.log) {
       out(`ftap x${n} (complete taps, one frame) "${o.t}" @${o.x},${o.y}`); await sleep(1500);
     } else if (c === 'type') {
       const r = await app.ext('enterText', { text: a.join(' ') });
-      if (r.success === false) throw new DriveError(`type: the app refused: ${r.message ?? r.error ?? JSON.stringify(r).slice(0, 200)}`);
+      if (r.success === false) throw new DriveError(`type: the app refused: ${reason(r)}`);
       out(`typed: ${r.method || JSON.stringify(r).slice(0, 200)}`); await sleep(300);
     } else if (c === 'submit') {
       if (await app.evalIn(BRIDGE, SUBMIT) === 'none') throw new DriveError('submit: no field has the focus');
       out('submitted'); await sleep(400);
     } else if (c === 'back') {
       const r = await app.ext('goBack');
-      if (r.success === false) throw new DriveError(`back: ${r.message ?? r.error ?? 'the app could not go back'}`);
+      if (r.success === false) throw new DriveError(`back: ${reason(r)}`);
       out(`back: ${r.message ?? JSON.stringify(r).slice(0, 200)}`); await sleep(700);
     } else if (c === 'swipe') {
       await app.ext('swipeCoordinates', { startX: a[0], startY: a[1], endX: a[2], endY: a[3], duration: a[4] || '300' });

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -104,6 +105,8 @@ test('a step the app refuses stops the run', async () => {
   await assert.rejects(run([['back'], ['tap', 'Delete']], refuses, (s) => said.push(s)), /back: Cannot go back/);
   await assert.rejects(run([['type', 'hello'], ['tap', 'Delete']], refuses, (s) => said.push(s)), /type: the app refused/);
   assert.deepEqual(said, []);
+  const bridge = { evalIn: async () => '', ext: async () => ({ success: false, error: { code: 'x', message: 'No field to type in' } }) };
+  await assert.rejects(run([['type', 'hello']], bridge, () => {}), /type: the app refused: No field to type in/);
 });
 
 test('a count that is not a whole number of one or more is refused', async () => {
@@ -124,6 +127,7 @@ test('a picture is taken with the tap mark switched off first', async () => {
   const file = `${process.env.TMPDIR || '/tmp'}/drive-test-shot.png`;
   await run([['shot', file]], app, () => {});
   assert.deepEqual(calls, ['disableIndicators', 'screenshot']);
+  fs.rmSync(file, { force: true });
 });
 
 test('the simulator pictured is the one named or the only one booted', () => {
