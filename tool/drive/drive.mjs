@@ -176,6 +176,9 @@ export async function run(commands, app, out = console.log) {
   const dump = async () => parseDump(await app.evalIn(BRIDGE, DUMP));
   const tapAt = (x, y) => app.ext('tapAt', { x: String(x), y: String(y) });
   const line = (o) => `${o.x},${o.y} ${o.t}`;
+  // The bridge draws a mark over the app where it taps ("Tapping") and leaves it there:
+  // switch it off before a picture. An older bridge without the switch is left alone.
+  const clean = async () => { try { await app.ext('disableIndicators', {}); await sleep(300); } catch { /* no switch */ } };
   for (const [c, ...a] of commands) {
     if (c === 'dump' || c === 'texts') {
       const d = await dump();
@@ -234,12 +237,14 @@ export async function run(commands, app, out = console.log) {
       await app.evalIn('go_router/src/router.dart', NAV(c, a[0])); out(`${c} ${a[0]}`); await sleep(1200);
     } else if (c === 'shot') {
       if (!a[0]) throw new DriveError('shot needs a file name');
+      await clean();
       const r = await app.ext('screenshot', {});
       if (!r.image) throw new DriveError('the app returned no picture');
       fs.writeFileSync(a[0], Buffer.from(r.image, 'base64'));
       out(`shot ${a[0]} ${r.imageWidth}x${r.imageHeight} (logical ${r.logicalWidth}x${r.logicalHeight})`);
     } else if (c === 'simshot') {
       if (!a[0]) throw new DriveError('simshot needs a file name');
+      await clean();
       execFileSync('xcrun', ['simctl', 'io', bootedDevice(a[1]), 'screenshot', a[0]], { stdio: 'pipe' });
       out(`simshot ${a[0]}`);
     } else if (c === 'wait') {

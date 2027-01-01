@@ -5,9 +5,11 @@ description: Walk a running Flutter debug app from the shell with tool/drive/dri
 
 # Drive a running app
 
-**State, 31 Dec 2026: written and unit-tested, not yet run against an app.** Nothing
-below has been seen on a simulator. `tool/drive/selftest.sh` is the proof, and this
-line goes when it has passed; until then say "not proven" wherever you rely on this.
+**State, 31 Dec 2026: proven on a simulator.** `tool/drive/selftest.sh` passed on an
+iPhone 17 simulator against this repo's test app: `dump`, `tap`, `key`, `type`, `back`,
+`shot`, `simshot` and a missing text ending NOT FOUND. Not proven: `go` and `push` (the
+test app has no go_router), `swipe`, `see`, `dtap`, `mtap`, `ftap`, `multi`, `submit`,
+and any of it on a real phone. Say "not proven" when you rely on one of those.
 
 One file, `tool/drive/drive.mjs` (Node 22 or later, nothing to install). It talks to
 the app's VM service and uses the `flutter_skill` bridge the app registers in

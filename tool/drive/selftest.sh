@@ -25,6 +25,10 @@ if [ -z "$device" ]; then
 fi
 
 cd "$repo/test_app" || fail "no test_app"
+# The test app is kept without its platform folders (they are git-ignored): make the
+# iPhone one the first time.
+[ -d ios ] || flutter create --platforms=ios --project-name test_app . > "$out/create.log" 2>&1 \
+  || { tail -20 "$out/create.log"; fail "could not make the test app's ios folder"; }
 flutter run -d "$device" --debug --vm-service-port="$port" --disable-service-auth-codes > "$DRIVE_LOG" 2>&1 &
 run_pid=$!
 trap 'kill "$run_pid" 2>/dev/null; wait "$run_pid" 2>/dev/null' EXIT
@@ -56,8 +60,9 @@ expect '^Detail Page$' "the detail page did not open"
 drive back || fail "back"
 expect '^Home Page$' "back did not return to the home page"
 drive shot "$out/after.png" || fail "shot after"
+drive simshot "$out/sim.png" "$device" || fail "simulator picture"
 drive tap '^No such button$' > "$out/miss.txt"; [ $? = 1 ] && grep -q "^NOT FOUND" "$out/miss.txt" || fail "a missing text did not end with NOT FOUND and exit 1"
-[ -s "$out/before.png" ] && [ -s "$out/after.png" ] || fail "a picture is empty"
+[ -s "$out/before.png" ] && [ -s "$out/after.png" ] && [ -s "$out/sim.png" ] || fail "a picture is empty"
 
 echo "pictures: $out/before.png $out/after.png"
 echo "drive selftest passed"
