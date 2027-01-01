@@ -43,7 +43,8 @@ Future<void> runLaunch(List<String> args) async {
   // This ensures faster discovery (recommended but not required).
   if (!flutterArgs.any((arg) => arg.contains('--vm-service-port'))) {
     flutterArgs.add('--vm-service-port=50000');
-    print('Auto-adding --vm-service-port=50000 (recommended for faster discovery)');
+    print(
+        'Auto-adding --vm-service-port=50000 (recommended for faster discovery)');
   }
 
   print('Launching Flutter app in: $projectPath with args: $flutterArgs');
@@ -100,8 +101,8 @@ String? _extractUri(String line) {
   return httpMatch?.group(0);
 }
 
-void _onUriDiscovered(
-    String uri, String? serverId, String projectPath, bool detach, Process process) {
+void _onUriDiscovered(String uri, String? serverId, String projectPath,
+    bool detach, Process process) {
   print('\nFlutter Skill: VM Service is ready');
   print('   URI: $uri');
   print('   Run: flutter_skill inspect  (auto-discovery)');
@@ -119,11 +120,13 @@ void _onUriDiscovered(
 }
 
 /// Attach a SkillServer in the same process (async, non-blocking).
-void _attachServer(String id, String uri, String projectPath, Process process) async {
+void _attachServer(
+    String id, String uri, String projectPath, Process process) async {
   try {
     final driver = FlutterSkillClient(uri);
     await driver.connect();
-    final server = SkillServer(id: id, driver: driver, projectPath: projectPath);
+    final server =
+        SkillServer(id: id, driver: driver, projectPath: projectPath);
     await server.start();
     print('Skill server "$id" listening on port ${server.port}');
 
@@ -153,10 +156,23 @@ void _spawnDetachedServer(String id, String uri, String projectPath) {
   final List<String> cmdArgs;
   if (exe.endsWith('dart') || exe.endsWith('dart.exe')) {
     if (script.isNotEmpty && script.endsWith('.dart')) {
-      cmdArgs = [script, 'connect', '--id=$id', '--uri=$uri', '--project=$projectPath'];
+      cmdArgs = [
+        script,
+        'connect',
+        '--id=$id',
+        '--uri=$uri',
+        '--project=$projectPath'
+      ];
     } else {
       // Snapshot or other — best effort.
-      cmdArgs = ['run', 'bin/flutter_skill.dart', 'connect', '--id=$id', '--uri=$uri', '--project=$projectPath'];
+      cmdArgs = [
+        'run',
+        'bin/flutter_skill.dart',
+        'connect',
+        '--id=$id',
+        '--uri=$uri',
+        '--project=$projectPath'
+      ];
     }
   } else {
     cmdArgs = ['connect', '--id=$id', '--uri=$uri', '--project=$projectPath'];

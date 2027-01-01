@@ -2443,7 +2443,8 @@ This captures the ENTIRE device screen, not just the Flutter app content.""",
       // ==================== Android Emulator Lifecycle ====================
       {
         "name": "android_emulator_ensure",
-        "description": """Guarantee a booted, ready Android emulator. Provisions the Android SDK first if needed.
+        "description":
+            """Guarantee a booted, ready Android emulator. Provisions the Android SDK first if needed.
 
 [USE WHEN]
 - You need an Android device to test on and none is running
@@ -2485,7 +2486,8 @@ Pass the returned serial to launch_app, or use the adb-backed tools directly."""
       },
       {
         "name": "android_emulator_start",
-        "description": """Boot an existing Android emulator and optionally wait until it is ready.
+        "description":
+            """Boot an existing Android emulator and optionally wait until it is ready.
 
 [USE WHEN]
 - An emulator already exists and you just need it running

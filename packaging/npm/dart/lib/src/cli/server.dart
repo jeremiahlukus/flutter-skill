@@ -31,6 +31,7 @@ part 'tool_handlers/flutter_helpers.dart';
 part 'tool_handlers/plugin_handlers.dart';
 part 'tool_handlers/discovery_helpers.dart';
 part 'tool_handlers/bridge_flutter_handlers.dart';
+part 'tool_handlers/android_emulator_handlers.dart';
 part 'tool_handlers/bf_inspection.dart';
 part 'tool_handlers/bf_interaction.dart';
 part 'tool_handlers/bf_screenshot.dart';
@@ -68,7 +69,7 @@ part 'tool_handlers/bug_report_handlers.dart';
 part 'tool_handlers/fixture_handlers.dart';
 part 'tool_handlers/explore_handlers.dart';
 
-const String currentVersion = '0.9.36';
+const String currentVersion = '0.9.37';
 
 /// Session information for multi-session support
 class SessionInfo {
@@ -689,6 +690,7 @@ class FlutterMcpServer {
       _handleCdpConnectionTools,
       _handleDevTools,
       _handleNativeTools,
+      _handleAndroidEmulatorTools,
       _handleAuthTools,
       _handleRecordingTools,
       _handleI18nTools,

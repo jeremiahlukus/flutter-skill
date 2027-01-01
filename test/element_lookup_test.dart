@@ -108,8 +108,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
         home: Column(
           children: [
-            Semantics(
-                identifier: 'pay', child: SizedBox(width: 1, height: 1)),
+            Semantics(identifier: 'pay', child: SizedBox(width: 1, height: 1)),
             Semantics(label: 'pay', child: SizedBox(width: 2, height: 2)),
           ],
         ),
@@ -131,7 +130,8 @@ void main() {
       ));
 
       navigatorKey.currentState!.push(MaterialPageRoute<void>(
-        builder: (_) => const Text('foreground', key: ValueKey<String>('shared')),
+        builder: (_) =>
+            const Text('foreground', key: ValueKey<String>('shared')),
       ));
       await tester.pumpAndSettle();
 

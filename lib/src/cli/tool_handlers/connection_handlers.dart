@@ -314,8 +314,7 @@ extension _ConnectionHandlers on FlutterMcpServer {
 
       final flutterCmd = Platform.isWindows ? 'flutter.bat' : 'flutter';
       _flutterProcess = await Process.start(flutterCmd, processArgs,
-          workingDirectory: projectPath,
-          runInShell: Platform.isWindows);
+          workingDirectory: projectPath, runInShell: Platform.isWindows);
 
       final completer = Completer<String>();
       final errorLines = <String>[];
@@ -332,7 +331,8 @@ extension _ConnectionHandlers on FlutterMcpServer {
         //   Flutter 3.38+:  "A Dart VM Service on <device> is available at: http://..."
         //   Observatory:    "Observatory listening on http://..."
         final lineLower = line.toLowerCase();
-        if (lineLower.contains('vm service') || lineLower.contains('observatory')) {
+        if (lineLower.contains('vm service') ||
+            lineLower.contains('observatory')) {
           final vmRegex = RegExp(r'http://[a-zA-Z0-9.:\-_/=#]+[/#]?');
           final match = vmRegex.firstMatch(line);
           if (match != null && !completer.isCompleted) {
@@ -938,7 +938,8 @@ extension _ConnectionHandlers on FlutterMcpServer {
       final client = HttpClient();
       client.connectionTimeout = const Duration(milliseconds: 300);
       final request = await client.get(host, port, '/.flutter-skill');
-      final response = await request.close().timeout(const Duration(milliseconds: 500));
+      final response =
+          await request.close().timeout(const Duration(milliseconds: 500));
       if (response.statusCode == 200) {
         final body = await response
             .transform(const Utf8Decoder())
