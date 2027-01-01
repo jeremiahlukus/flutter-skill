@@ -7,9 +7,13 @@ description: Walk a running Flutter debug app from the shell with tool/drive/dri
 
 **State, 31 Dec 2026: proven on a simulator.** `tool/drive/selftest.sh` passed on an
 iPhone 17 simulator against this repo's test app: `dump`, `tap`, `key`, `type`, `back`,
-`shot`, `simshot` and a missing text ending NOT FOUND. Not proven: `go` and `push` (the
-test app has no go_router), `swipe`, `see`, `dtap`, `mtap`, `ftap`, `multi`, `submit`,
-and any of it on a real phone. Say "not proven" when you rely on one of those.
+`texts`, `shot`, `simshot`, `CHECK[..]` in the dump, a missing text ending NOT FOUND, a
+key under another page refused, and `back` on the first page ending with exit 1. The
+test app starts from `lib/main.dart`, so the `tool/main_dev.dart` start below was not
+what ran. Not proven: `go` and `push` (the test app has no go_router), `swipe`, `see`,
+`seeup`, `at`, `dtap`, `mtap`, `ftap`, `multi`, `submit`, `ext`, `eval`, `SWITCH`,
+`SLIDER` and `TIP` in the dump, and any of it on a real phone. Say "not proven" when
+you rely on one of those.
 
 One file, `tool/drive/drive.mjs` (Node 22 or later, nothing to install). It talks to
 the app's VM service and uses the `flutter_skill` bridge the app registers in
@@ -21,8 +25,11 @@ the app's VM service and uses the `flutter_skill` bridge the app registers in
 flutter run -t tool/main_dev.dart --debug --vm-service-port=50123 \
   --disable-service-auth-codes > ~/dev/<app>-qa/run.log 2>&1 &
 export DRIVE_LOG=~/dev/<app>-qa/run.log
-alias drive='node ~/dev/flutter-skill/tool/drive/drive.mjs'
+drive() { node ~/dev/flutter-skill/tool/drive/drive.mjs "$@"; }
 ```
+
+The `drive` function lasts for one shell call: define it again in each, or write the
+`node ...drive.mjs` command out.
 
 The driver reads the address from the last "VM Service ... available at" line of that
 log; `DRIVE_URI` gives it directly. Never `flutter-skill launch` or `init`: they patch
@@ -36,13 +43,13 @@ stops there with exit 1.
 
 | Command | Does |
 |---|---|
-| `dump [regex]` | visible, top-most texts with their centre, `x,y text`. Fields show as `EDIT[text]` (`*` when focused), and `SWITCH[true]`, `CHECK[...]`, `SLIDER[...]`, `TIP[tooltip]` |
+| `dump [regex]` | visible, top-most texts with their centre, `x,y text`. Fields show as `EDIT[text]` (`*` when focused), and `SWITCH[true]`, `CHECK[...]`, `SLIDER[...]`, `TIP[tooltip]`. These four are Flutter's own widgets: an app whose switches and tooltips come from `material_ui` may not show them (not checked), and then an icon-only button is reached by `key` |
 | `texts [regex]` | the same as JSON |
 | `tap <regex> [nth]` | tap the nth text that matches |
-| `key <ValueKey>` | tap the widget with that key (every control in our apps has one) |
+| `key <ValueKey>` | tap the widget with that key (every control in our apps has one). When the key is mounted twice it taps the one a tap can reach; one that is under another page or scrolled away is NOT FOUND |
 | `at <x> <y>` | tap a point |
-| `type <text>` | set the focused field's text; `submit` presses its keyboard action |
-| `back` | pop, like the system Back |
+| `type <text>` | set the focused field's text; `submit` presses its keyboard action. With no field focused the bridge still answers "typed: system_channel" and nothing is typed: tap the field first and dump after |
+| `back` | pop, like the system Back; on the first page it is a failed step |
 | `swipe x1 y1 x2 y2 [ms]` | drag; `see <regex>` and `seeup <regex>` scroll until a text is on screen |
 | `go <route>`, `push <route>` | go_router, for apps that use it |
 | `shot <file.png>` | the app's own picture of the screen |

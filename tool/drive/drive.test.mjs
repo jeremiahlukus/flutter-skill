@@ -19,7 +19,9 @@ test('commands are split at each lone comma and empty ones are dropped', () => {
 test('--log and --uri come before the commands and win over the environment', () => {
   const a = parseArgs(['--log', '/tmp/x.log', 'dump'], { DRIVE_LOG: '/tmp/env.log', DRIVE_URI: 'ws://h/ws' });
   assert.equal(a.log, '/tmp/x.log');
-  assert.equal(a.uri, 'ws://h/ws');
+  assert.equal(a.uri, null, 'an address left in the environment must not beat a log that was typed');
+  assert.equal(parseArgs(['--uri', 'ws://typed/ws', 'dump'], { DRIVE_URI: 'ws://h/ws' }).uri, 'ws://typed/ws');
+  assert.equal(parseArgs(['dump'], { DRIVE_URI: 'ws://h/ws' }).uri, 'ws://h/ws');
   assert.deepEqual(a.commands, [['dump']]);
   assert.throws(() => parseArgs(['--uri']), DriveError);
 });
@@ -91,6 +93,37 @@ test('a widget is tapped by its key at the centre the app reports', async () => 
   await run([['key', 'save_button']], app, () => {});
   assert.deepEqual(calls, [['tapAt', { x: '55', y: '66' }]]);
   await assert.rejects(run([['key', 'absent']], app, () => {}), /NOT FOUND key absent/);
+  const under = { evalIn: async () => 'hidden', ext: async (name) => { calls.push([name]); return {}; } };
+  await assert.rejects(run([['key', 'save_button']], under, () => {}), /NOT FOUND key save_button: it is in the app but not where a tap reaches/);
+  assert.equal(calls.length, 1, 'a key under another page is not tapped');
+});
+
+test('a step the app refuses stops the run', async () => {
+  const said = [];
+  const refuses = { evalIn: async () => '100,200 Delete account', ext: async () => ({ success: false, message: 'Cannot go back' }) };
+  await assert.rejects(run([['back'], ['tap', 'Delete']], refuses, (s) => said.push(s)), /back: Cannot go back/);
+  await assert.rejects(run([['type', 'hello'], ['tap', 'Delete']], refuses, (s) => said.push(s)), /type: the app refused/);
+  assert.deepEqual(said, []);
+});
+
+test('a count that is not a whole number of one or more is refused', async () => {
+  const app = { evalIn: async () => '100,200 Delete', ext: async () => ({}) };
+  await assert.rejects(run([['tap', 'Delete', '0']], app, () => {}), /tap needs a whole number/);
+  await assert.rejects(run([['mtap', 'Delete']], app, () => {}), /mtap needs a whole number/);
+});
+
+test('texts is the dump as JSON', async () => {
+  const said = [];
+  await run([['texts', 'Help']], { evalIn: async () => '100,200 Sign in\n100,300 Help' }, (s) => said.push(s));
+  assert.deepEqual(JSON.parse(said[0]), [{ x: 100, y: 300, t: 'Help' }]);
+});
+
+test('a picture is taken with the tap mark switched off first', async () => {
+  const calls = [];
+  const app = { ext: async (name) => { calls.push(name); return name === 'screenshot' ? { image: 'AAAA' } : {}; } };
+  const file = `${process.env.TMPDIR || '/tmp'}/drive-test-shot.png`;
+  await run([['shot', file]], app, () => {});
+  assert.deepEqual(calls, ['disableIndicators', 'screenshot']);
 });
 
 test('the simulator pictured is the one named or the only one booted', () => {

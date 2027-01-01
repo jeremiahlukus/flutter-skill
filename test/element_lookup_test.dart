@@ -85,6 +85,41 @@ void main() {
       expect(find('submit')?.widget, isA<Text>());
     });
 
+    testWidgets(
+        'should prefer a widget key over a semantics label that comes later',
+        (tester) async {
+      // The same preference with the label after the key in the tree: the
+      // last match of all is the label, so only the tiers make the key win.
+      await tester.pumpWidget(MaterialApp(
+        home: Column(
+          children: [
+            Text('Submit', key: ValueKey<String>('submit')),
+            Semantics(label: 'submit', child: SizedBox(width: 1, height: 1)),
+          ],
+        ),
+      ));
+
+      expect(find('submit')?.widget, isA<Text>());
+    });
+
+    testWidgets(
+        'should prefer a semantics identifier over a label that comes later',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Column(
+          children: [
+            Semantics(
+                identifier: 'pay', child: SizedBox(width: 1, height: 1)),
+            Semantics(label: 'pay', child: SizedBox(width: 2, height: 2)),
+          ],
+        ),
+      ));
+
+      final widget = find('pay')?.widget;
+      expect(widget, isA<Semantics>());
+      expect((widget! as Semantics).properties.identifier, 'pay');
+    });
+
     testWidgets('should prefer the topmost route when a key appears twice',
         (tester) async {
       // The background route stays mounted under a pushed route and is visited

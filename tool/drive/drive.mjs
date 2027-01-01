@@ -51,16 +51,22 @@ export function splitCommands(argv) {
   return groups;
 }
 
-/** Takes --log <file> and --uri <ws> off the front; the rest are commands. */
+/**
+ * Takes --log <file> and --uri <ws> off the front; the rest are commands. What is typed
+ * wins over the environment: --log alone drops a DRIVE_URI left over from another app.
+ */
 export function parseArgs(argv, env = {}) {
   const opts = { log: env.DRIVE_LOG || null, uri: env.DRIVE_URI || null };
   const rest = [...argv];
+  const typed = new Set();
   while (rest.length && (rest[0] === '--log' || rest[0] === '--uri')) {
     const flag = rest.shift();
     const value = rest.shift();
     if (!value) throw new DriveError(`${flag} needs a value`);
     opts[flag.slice(2)] = value;
+    typed.add(flag.slice(2));
   }
+  if (typed.has('log') && !typed.has('uri')) opts.uri = null;
   return { ...opts, commands: splitCommands(rest) };
 }
 
@@ -123,12 +129,17 @@ const DUMP = `(() { final out = <String>[]; final b = WidgetsBinding.instance; f
   if (w is Tooltip && w.message != null) add(e, 'TIP[' + w.message! + ']');
   e.visitChildren(visit); }
  visit(b.rootElement!); return out.join('\\n'); })()`;
-const KEY_CENTRE = (k) => `(() { String? at; void v(Element e) { if (at != null) return; final key = e.widget.key; if (key is ValueKey && key.value.toString() == ${dartString(k)}) { final ro = e.renderObject; if (ro is RenderBox && ro.attached && ro.hasSize) { final c = ro.localToGlobal(ro.size.center(Offset.zero)); at = c.dx.round().toString() + ',' + c.dy.round().toString(); return; } } e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); return at ?? 'none'; })()`;
+// The last widget with the key that a tap at its centre would reach: a key is often
+// mounted twice (a route under the one on top, a tab kept alive), and the first in the
+// tree is the one nobody can see. 'hidden' when the key is there but nothing reaches it.
+const KEY_CENTRE = (k) => `(() { String? at; var found = false; final b = WidgetsBinding.instance; final vid = b.platformDispatcher.views.first.viewId; void v(Element e) { final w = e.widget; if (w is Offstage && w.offstage) return; final key = w.key; if (key is ValueKey && key.value.toString() == ${dartString(k)}) { found = true; final ro = e.renderObject; if (ro is RenderBox && ro.attached && ro.hasSize) { final c = ro.localToGlobal(ro.size.center(Offset.zero)); final r = HitTestResult(); b.hitTestInView(r, c, vid); if (r.path.any((p) => p.target == ro)) at = c.dx.round().toString() + ',' + c.dy.round().toString(); } } e.visitChildren(v); } v(b.rootElement!); return at ?? (found ? 'hidden' : 'none'); })()`;
 const SUBMIT = `(() { EditableTextState? s; void v(Element e) { if (e is StatefulElement && e.state is EditableTextState && (e.state as EditableTextState).widget.focusNode.hasFocus) s = e.state as EditableTextState; e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); if (s == null) return 'none'; s!.performAction(s!.widget.textInputAction ?? TextInputAction.done); return 'submitted'; })()`;
 const FTAP = (x, y, n) => `(() { final b = WidgetsBinding.instance; for (var i = 0; i < ${n}; i++) { b.handlePointerEvent(PointerDownEvent(pointer: 9000 + i, position: const Offset(${x}, ${y}))); b.handlePointerEvent(PointerUpEvent(pointer: 9000 + i, position: const Offset(${x}, ${y}))); } return 'ok'; })()`;
 const NAV = (verb, route) => `(() { Element? nav; void v(Element e) { if (nav != null) return; if (e.widget is Navigator) { nav = e; return; } e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); GoRouter.of(nav!).${verb}(${dartString(route)}); return 'ok'; })()`;
 
+const CALL_TIMEOUT_MS = Number(process.env.DRIVE_TIMEOUT_MS) || 30000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const count = (v, what) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new DriveError(`${what} needs a whole number of 1 or more, not "${v}"`); return n; };
 const isNumber = (s) => /^[0-9.]+$/.test(String(s));
 
 async function connect(uri) {
@@ -141,16 +152,22 @@ async function connect(uri) {
     const p = pending.get(r.id);
     if (!p) return;
     pending.delete(r.id);
+    clearTimeout(p.timer);
     if (r.error) p.rej(new DriveError(`the app refused ${p.method}: ${JSON.stringify(r.error).slice(0, 400)}`)); else p.res(r.result);
   };
   await new Promise((res, rej) => {
     ws.onopen = res;
     ws.onerror = () => rej(new DriveError(`cannot connect to ${uri}: is the app still running?`));
   });
+  // An app that stops or never answers ends the run with one line, not a hang.
+  const lost = (why) => { for (const p of pending.values()) { clearTimeout(p.timer); p.rej(new DriveError(why)); } pending.clear(); };
+  ws.onclose = () => lost('the app went away in the middle of the run');
+  ws.onerror = () => lost('the connection to the app failed in the middle of the run');
   const call = (method, params = {}) => new Promise((res, rej) => {
     const i = String(++id);
-    pending.set(i, { res, rej, method });
-    ws.send(JSON.stringify({ jsonrpc: '2.0', id: i, method, params }));
+    const timer = setTimeout(() => { pending.delete(i); rej(new DriveError(`the app did not answer ${method} in ${CALL_TIMEOUT_MS / 1000} seconds: is it paused or stopped?`)); }, CALL_TIMEOUT_MS);
+    pending.set(i, { res, rej, method, timer });
+    try { ws.send(JSON.stringify({ jsonrpc: '2.0', id: i, method, params })); } catch { clearTimeout(timer); pending.delete(i); rej(new DriveError('the app went away in the middle of the run')); }
   });
   const vm = await call('getVM');
   let iso = null;
@@ -185,11 +202,12 @@ export async function run(commands, app, out = console.log) {
       const f = a[0] ? d.filter((o) => new RegExp(a[0]).test(o.t)) : d;
       out(c === 'texts' ? JSON.stringify(f) : f.map(line).join('\n'));
     } else if (c === 'tap') {
-      const o = matching(await dump(), a[0], Number(a[1] || 1));
+      const o = matching(await dump(), a[0], count(a[1] || 1, 'tap'));
       await tapAt(o.x, o.y); out(`tapped "${o.t}" @${o.x},${o.y}`); await sleep(700);
     } else if (c === 'key') {
       const at = await app.evalIn(BRIDGE, KEY_CENTRE(a[0]));
       if (at === 'none') throw new DriveError(`NOT FOUND key ${a[0]}`);
+      if (at === 'hidden') throw new DriveError(`NOT FOUND key ${a[0]}: it is in the app but not where a tap reaches (under another page, or scrolled away)`);
       const [x, y] = at.split(',').map(Number);
       await tapAt(x, y); out(`tapped key ${a[0]} @${x},${y}`); await sleep(700);
     } else if (c === 'at') {
@@ -200,11 +218,11 @@ export async function run(commands, app, out = console.log) {
       await Promise.allSettled([first, tapAt(o.x, o.y)]);
       out(`double-tapped "${o.t}" @${o.x},${o.y}`); await sleep(1200);
     } else if (c === 'mtap') {
-      const o = matching(await dump(), a[0], Number(a[2] || 1));
-      await Promise.all(Array.from({ length: Number(a[1]) }, () => tapAt(o.x, o.y)));
+      const o = matching(await dump(), a[0], count(a[2] || 1, 'mtap'));
+      await Promise.all(Array.from({ length: count(a[1], 'mtap') }, () => tapAt(o.x, o.y)));
       out(`multi-tapped x${a[1]} "${o.t}" @${o.x},${o.y}`); await sleep(1200);
     } else if (c === 'multi') {
-      await Promise.all(Array.from({ length: Number(a[2]) }, () => tapAt(a[0], a[1])));
+      await Promise.all(Array.from({ length: count(a[2], 'multi') }, () => tapAt(a[0], a[1])));
       out(`multi-tapped x${a[2]} @${a[0]},${a[1]}`); await sleep(1200);
     } else if (c === 'ftap') {
       const point = isNumber(a[0]);
@@ -214,12 +232,15 @@ export async function run(commands, app, out = console.log) {
       out(`ftap x${n} (complete taps, one frame) "${o.t}" @${o.x},${o.y}`); await sleep(1500);
     } else if (c === 'type') {
       const r = await app.ext('enterText', { text: a.join(' ') });
+      if (r.success === false) throw new DriveError(`type: the app refused: ${r.message ?? r.error ?? JSON.stringify(r).slice(0, 200)}`);
       out(`typed: ${r.method || JSON.stringify(r).slice(0, 200)}`); await sleep(300);
     } else if (c === 'submit') {
       if (await app.evalIn(BRIDGE, SUBMIT) === 'none') throw new DriveError('submit: no field has the focus');
       out('submitted'); await sleep(400);
     } else if (c === 'back') {
-      const r = await app.ext('goBack'); out(`back: ${r.message ?? JSON.stringify(r).slice(0, 200)}`); await sleep(700);
+      const r = await app.ext('goBack');
+      if (r.success === false) throw new DriveError(`back: ${r.message ?? r.error ?? 'the app could not go back'}`);
+      out(`back: ${r.message ?? JSON.stringify(r).slice(0, 200)}`); await sleep(700);
     } else if (c === 'swipe') {
       await app.ext('swipeCoordinates', { startX: a[0], startY: a[1], endX: a[2], endY: a[3], duration: a[4] || '300' });
       out(`swiped ${a[0]},${a[1]} to ${a[2]},${a[3]}`); await sleep(600);
