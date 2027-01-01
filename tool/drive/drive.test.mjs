@@ -150,3 +150,14 @@ test('from the shell: no app is one plain line and exit 1, never a stack trace',
   assert.match(dead.stdout.trim(), /^cannot connect to ws:\/\/127\.0\.0\.1:9\/ws/);
   assert.match(execFileSync(process.execPath, [script, '--help'], { encoding: 'utf8' }), /key <ValueKey>/);
 });
+
+test('see stops at the end of a list and takes a text near the bars there', async () => {
+  const swipes = [];
+  // The list does not move: the text stays at y 774, under the 760 line.
+  const app = { evalIn: async (lib, expr) => (expr.includes('ScrollableState') ? 'no' : '200,300 Terms\n200,774 Licenses'), ext: async (name) => { swipes.push(name); return {}; } };
+  const said = [];
+  await run([['see', '^Licenses$']], app, (s) => said.push(s));
+  assert.deepEqual(said, ['on screen: /^Licenses$/']);
+  assert.equal(swipes.length, 1, 'one swipe to learn the list is at its end');
+  await assert.rejects(run([['see', '^Absent$']], app, () => {}), /NOT SEEN \/\^Absent\$\//);
+});
