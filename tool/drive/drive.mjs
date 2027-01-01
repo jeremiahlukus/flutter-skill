@@ -124,17 +124,21 @@ export const dartString = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'
 const BRIDGE = 'flutter_skill/flutter_skill.dart';
 // Switches, checkboxes, sliders and tooltips are told by the name of their class, not
 // by `is`: an app on material_ui has its own Switch and Tooltip classes, which are not
-// the ones this library imports.
+// the ones this library imports. A class of the app's own with one of those names but
+// no value or message is passed over, not an error. CupertinoSwitch counts as a switch:
+// our apps use it.
 const DUMP = `(() { final out = <String>[]; final b = WidgetsBinding.instance; final vid = b.platformDispatcher.views.first.viewId;
  void add(Element e, String t) { final ro = e.renderObject; if (ro is RenderBox && ro.attached && ro.hasSize) { final c = ro.localToGlobal(ro.size.center(Offset.zero)); final r = HitTestResult(); b.hitTestInView(r, c, vid); if (r.path.any((p) => p.target == ro)) out.add(c.dx.round().toString() + ',' + c.dy.round().toString() + ' ' + t.replaceAll('\\n', ' / ')); } }
  void visit(Element e) { final w = e.widget; if (w is Offstage && w.offstage) return;
   if (w is Text) { final t = w.data ?? w.textSpan?.toPlainText() ?? ''; if (t.trim().isNotEmpty) add(e, t); return; }
   if (w is EditableText) { add(e, 'EDIT[' + w.controller.text + ']' + (w.focusNode.hasFocus ? '*' : '')); return; }
   final kind = w.runtimeType.toString(); final dynamic dw = w;
-  if (kind == 'Switch' || kind == 'CupertinoSwitch') add(e, 'SWITCH[' + dw.value.toString() + ']');
-  if (kind == 'Checkbox') add(e, 'CHECK[' + dw.value.toString() + ']');
-  if (kind == 'Slider') add(e, 'SLIDER[' + dw.value.toString() + ']');
-  if (kind == 'Tooltip' && dw.message != null) add(e, 'TIP[' + dw.message.toString() + ']');
+  String? val() { try { return dw.value.toString(); } catch (_) { return null; } }
+  String? tip() { try { return dw.message?.toString(); } catch (_) { return null; } }
+  if ((w is Switch || kind == 'Switch' || kind == 'CupertinoSwitch') && val() != null) add(e, 'SWITCH[' + val()! + ']');
+  if ((w is Checkbox || kind == 'Checkbox') && val() != null) add(e, 'CHECK[' + val()! + ']');
+  if ((w is Slider || kind == 'Slider') && val() != null) add(e, 'SLIDER[' + val()! + ']');
+  if ((w is Tooltip || kind == 'Tooltip') && tip() != null) add(e, 'TIP[' + tip()! + ']');
   e.visitChildren(visit); }
  visit(b.rootElement!); return out.join('\\n'); })()`;
 // The last widget with the key that a tap at its centre would reach: a key is often
@@ -149,6 +153,7 @@ const FTAP = (x, y, n) => `(() { final b = WidgetsBinding.instance; for (var i =
 const NAV = (verb, route) => `(() { Element? nav; void v(Element e) { if (nav != null) return; if (e.widget is Navigator) { nav = e; return; } e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); GoRouter.of(nav!).${verb}(${dartString(route)}); return 'ok'; })()`;
 
 const CALL_TIMEOUT_MS = Number(process.env.DRIVE_TIMEOUT_MS) || 30000;
+const STILL_STEP_MS = Number(process.env.DRIVE_STILL_STEP_MS) || 150;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const count = (v, what) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new DriveError(`${what} needs a whole number of 1 or more, not "${v}"`); return n; };
 /** The words of a refusal: the bridge sends message, or error as words or as {message}. */
@@ -207,7 +212,10 @@ async function connect(uri) {
 export async function run(commands, app, out = console.log) {
   const dump = async () => parseDump(await app.evalIn(BRIDGE, DUMP));
   const tapAt = (x, y) => app.ext('tapAt', { x: String(x), y: String(y) });
-  const still = async () => { for (let i = 0; i < 40; i++) { await sleep(150); if (await app.evalIn(BRIDGE, SCROLLING) !== 'yes') return; } };
+  const still = async () => {
+    for (let i = 0; i < 40; i++) { await sleep(STILL_STEP_MS); if (await app.evalIn(BRIDGE, SCROLLING) !== 'yes') return; }
+    out('something is still scrolling after the wait (a page that scrolls by itself?): going on, so the next dump may be short');
+  };
   const line = (o) => `${o.x},${o.y} ${o.t}`;
   // The bridge draws a mark over the app where it taps ("Tapping") and leaves it there:
   // switch it off before a picture. An older bridge without the switch is left alone.
