@@ -150,3 +150,42 @@ test('from the shell: no app is one plain line and exit 1, never a stack trace',
   assert.match(dead.stdout.trim(), /^cannot connect to ws:\/\/127\.0\.0\.1:9\/ws/);
   assert.match(execFileSync(process.execPath, [script, '--help'], { encoding: 'utf8' }), /key <ValueKey>/);
 });
+
+test('see stops at the end of a list and takes a text near the bars there', async () => {
+  const swipes = [];
+  // The list does not move: the text stays at y 774, under the 760 line.
+  const app = { evalIn: async (lib, expr) => (expr.includes('ScrollableState') ? 'no' : '200,300 Terms\n200,774 Licenses'), ext: async (name) => { swipes.push(name); return {}; } };
+  const said = [];
+  await run([['see', '^Licenses$']], app, (s) => said.push(s));
+  assert.deepEqual(said, ['on screen: /^Licenses$/']);
+  assert.equal(swipes.length, 1, 'one swipe to learn the list is at its end');
+  swipes.length = 0;
+  await assert.rejects(run([['see', '^Absent$']], app, () => {}), /NOT SEEN \/\^Absent\$\//);
+  assert.equal(swipes.length, 1, 'a text that is not there stops at the end of the list, not after 14 swipes');
+});
+
+test('a swipe and a see wait until nothing is scrolling before the next dump', async () => {
+  for (const first of [['swipe', '200', '600', '200', '300'], ['see', '^Below$']]) {
+    const order = [];
+    let asked = 0;
+    let moved = false;
+    const app = {
+      evalIn: async (lib, expr) => {
+        if (expr.includes('ScrollableState')) { asked += 1; order.push(asked < 3 ? 'moving' : 'still'); return asked < 3 ? 'yes' : 'no'; }
+        order.push('dump');
+        return moved ? '200,300 Below' : '200,300 Above';
+      },
+      ext: async () => { moved = true; order.push('swipe'); return {}; },
+    };
+    await run([first, ['dump']], app, () => {});
+    const after = order.slice(order.indexOf('swipe') + 1);
+    assert.deepEqual(after.slice(0, 4), ['moving', 'moving', 'still', 'dump'], first[0]);
+  }
+});
+
+test('a page that never stops scrolling is said, and the run goes on', async () => {
+  const said = [];
+  const app = { evalIn: async (lib, expr) => (expr.includes('ScrollableState') ? 'yes' : '1,1 x'), ext: async () => ({}) };
+  await run([['swipe', '1', '2', '3', '4']], app, (s) => said.push(s));
+  assert.match(said[1], /still scrolling/);
+});

@@ -59,6 +59,7 @@ expect '^CHECK\[true\]$' "the checkbox is not in the dump"
 drive texts '^Counter' | grep -q '"t":"Counter: 2"' || fail "texts is not the dump as JSON"
 drive tap '^Go to Detail$' || fail "open the detail page"
 expect '^Detail Page$' "the detail page did not open"
+expect '^TIP\[Back\]$' "the back button's tooltip is not in the dump"
 # The home page is still in the app, under this one: its button must not be tapped.
 drive key increment_button > "$out/under.txt"; [ $? = 1 ] && grep -q "^NOT FOUND key increment_button" "$out/under.txt" || fail "a key under another page was tapped"
 drive back || fail "back"

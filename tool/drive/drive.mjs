@@ -122,26 +122,38 @@ export function matching(items, re, nth = 1) {
 export const dartString = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\$/g, '\\$').replace(/\n/g, '\\n')}'`;
 
 const BRIDGE = 'flutter_skill/flutter_skill.dart';
+// Switches, checkboxes, sliders and tooltips are told by the name of their class, not
+// by `is`: an app on material_ui has its own Switch and Tooltip classes, which are not
+// the ones this library imports. A class of the app's own with one of those names but
+// no value or message is passed over, not an error. CupertinoSwitch counts as a switch:
+// our apps use it.
 const DUMP = `(() { final out = <String>[]; final b = WidgetsBinding.instance; final vid = b.platformDispatcher.views.first.viewId;
  void add(Element e, String t) { final ro = e.renderObject; if (ro is RenderBox && ro.attached && ro.hasSize) { final c = ro.localToGlobal(ro.size.center(Offset.zero)); final r = HitTestResult(); b.hitTestInView(r, c, vid); if (r.path.any((p) => p.target == ro)) out.add(c.dx.round().toString() + ',' + c.dy.round().toString() + ' ' + t.replaceAll('\\n', ' / ')); } }
  void visit(Element e) { final w = e.widget; if (w is Offstage && w.offstage) return;
   if (w is Text) { final t = w.data ?? w.textSpan?.toPlainText() ?? ''; if (t.trim().isNotEmpty) add(e, t); return; }
   if (w is EditableText) { add(e, 'EDIT[' + w.controller.text + ']' + (w.focusNode.hasFocus ? '*' : '')); return; }
-  if (w is Switch) add(e, 'SWITCH[' + w.value.toString() + ']');
-  if (w is Checkbox) add(e, 'CHECK[' + w.value.toString() + ']');
-  if (w is Slider) add(e, 'SLIDER[' + w.value.toString() + ']');
-  if (w is Tooltip && w.message != null) add(e, 'TIP[' + w.message! + ']');
+  final kind = w.runtimeType.toString(); final dynamic dw = w;
+  String? val() { try { return dw.value.toString(); } catch (_) { return null; } }
+  String? tip() { try { return dw.message?.toString(); } catch (_) { return null; } }
+  if ((w is Switch || kind == 'Switch' || kind == 'CupertinoSwitch') && val() != null) add(e, 'SWITCH[' + val()! + ']');
+  if ((w is Checkbox || kind == 'Checkbox') && val() != null) add(e, 'CHECK[' + val()! + ']');
+  if ((w is Slider || kind == 'Slider') && val() != null) add(e, 'SLIDER[' + val()! + ']');
+  if ((w is Tooltip || kind == 'Tooltip') && tip() != null) add(e, 'TIP[' + tip()! + ']');
   e.visitChildren(visit); }
  visit(b.rootElement!); return out.join('\\n'); })()`;
 // The last widget with the key that a tap at its centre would reach: a key is often
 // mounted twice (a route under the one on top, a tab kept alive), and the first in the
 // tree is the one nobody can see. 'hidden' when the key is there but nothing reaches it.
 const KEY_CENTRE = (k) => `(() { String? at; var found = false; final b = WidgetsBinding.instance; final vid = b.platformDispatcher.views.first.viewId; void v(Element e) { final w = e.widget; if (w is Offstage && w.offstage) return; final key = w.key; if (key is ValueKey && key.value.toString() == ${dartString(k)}) { found = true; final ro = e.renderObject; if (ro is RenderBox && ro.attached && ro.hasSize) { final c = ro.localToGlobal(ro.size.center(Offset.zero)); final r = HitTestResult(); b.hitTestInView(r, c, vid); if (r.path.any((p) => p.target == ro)) at = c.dx.round().toString() + ',' + c.dy.round().toString(); } } e.visitChildren(v); } v(b.rootElement!); return at ?? (found ? 'hidden' : 'none'); })()`;
+// While a list is still moving Flutter lets no touch through to what is in it, so a dump
+// taken then shows almost nothing: ask whether anything is scrolling and wait for it.
+const SCROLLING = `(() { var moving = false; void v(Element e) { if (e is StatefulElement && e.state is ScrollableState && (e.state as ScrollableState).position.isScrollingNotifier.value) moving = true; e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); return moving ? 'yes' : 'no'; })()`;
 const SUBMIT = `(() { EditableTextState? s; void v(Element e) { if (e is StatefulElement && e.state is EditableTextState && (e.state as EditableTextState).widget.focusNode.hasFocus) s = e.state as EditableTextState; e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); if (s == null) return 'none'; s!.performAction(s!.widget.textInputAction ?? TextInputAction.done); return 'submitted'; })()`;
 const FTAP = (x, y, n) => `(() { final b = WidgetsBinding.instance; for (var i = 0; i < ${n}; i++) { b.handlePointerEvent(PointerDownEvent(pointer: 9000 + i, position: const Offset(${x}, ${y}))); b.handlePointerEvent(PointerUpEvent(pointer: 9000 + i, position: const Offset(${x}, ${y}))); } return 'ok'; })()`;
 const NAV = (verb, route) => `(() { Element? nav; void v(Element e) { if (nav != null) return; if (e.widget is Navigator) { nav = e; return; } e.visitChildren(v); } v(WidgetsBinding.instance.rootElement!); GoRouter.of(nav!).${verb}(${dartString(route)}); return 'ok'; })()`;
 
 const CALL_TIMEOUT_MS = Number(process.env.DRIVE_TIMEOUT_MS) || 30000;
+const STILL_STEP_MS = Number(process.env.DRIVE_STILL_STEP_MS) || 150;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const count = (v, what) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new DriveError(`${what} needs a whole number of 1 or more, not "${v}"`); return n; };
 /** The words of a refusal: the bridge sends message, or error as words or as {message}. */
@@ -200,6 +212,10 @@ async function connect(uri) {
 export async function run(commands, app, out = console.log) {
   const dump = async () => parseDump(await app.evalIn(BRIDGE, DUMP));
   const tapAt = (x, y) => app.ext('tapAt', { x: String(x), y: String(y) });
+  const still = async () => {
+    for (let i = 0; i < 40; i++) { await sleep(STILL_STEP_MS); if (await app.evalIn(BRIDGE, SCROLLING) !== 'yes') return; }
+    out('something is still scrolling after the wait (a page that scrolls by itself?): going on, so the next dump may be short');
+  };
   const line = (o) => `${o.x},${o.y} ${o.t}`;
   // The bridge draws a mark over the app where it taps ("Tapping") and leaves it there:
   // switch it off before a picture. An older bridge without the switch is left alone.
@@ -251,16 +267,23 @@ export async function run(commands, app, out = console.log) {
       out(`back: ${r.message ?? JSON.stringify(r).slice(0, 200)}`); await sleep(700);
     } else if (c === 'swipe') {
       await app.ext('swipeCoordinates', { startX: a[0], startY: a[1], endX: a[2], endY: a[3], duration: a[4] || '300' });
-      out(`swiped ${a[0]},${a[1]} to ${a[2]},${a[3]}`); await sleep(600);
+      out(`swiped ${a[0]},${a[1]} to ${a[2]},${a[3]}`); await still();
     } else if (c === 'see' || c === 'seeup') {
       const rx = new RegExp(a[0]);
       const [from, to] = c === 'see' ? ['620', '300'] : ['300', '620'];
+      // Seen means clear of the bars (110 to 760). At the end of a list a text may never
+      // get there: when a swipe moves nothing, anywhere a tap reaches counts.
       let seen = false;
+      let before = null;
       for (let i = 0; i < 14 && !seen; i++) {
-        seen = (await dump()).some((o) => rx.test(o.t) && o.y > 110 && o.y < 760);
-        if (!seen) { await app.ext('swipeCoordinates', { startX: '200', startY: from, endX: '200', endY: to, duration: '600' }); await sleep(500); }
+        const d = await dump();
+        const now = JSON.stringify(d);
+        seen = d.some((o) => rx.test(o.t) && (now === before || (o.y > 110 && o.y < 760)));
+        if (seen || now === before) break;
+        before = now;
+        await app.ext('swipeCoordinates', { startX: '200', startY: from, endX: '200', endY: to, duration: '600' }); await still();
       }
-      if (!seen) throw new DriveError(`NOT SEEN /${a[0]}/ after 14 swipes`);
+      if (!seen) throw new DriveError(`NOT SEEN /${a[0]}/ after scrolling to the end, or 14 swipes`);
       out(`on screen: /${a[0]}/`);
     } else if (c === 'go' || c === 'push') {
       await app.evalIn('go_router/src/router.dart', NAV(c, a[0])); out(`${c} ${a[0]}`); await sleep(1200);
