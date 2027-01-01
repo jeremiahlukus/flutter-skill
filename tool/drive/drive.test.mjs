@@ -189,3 +189,13 @@ test('a page that never stops scrolling is said, and the run goes on', async () 
   await run([['swipe', '1', '2', '3', '4']], app, (s) => said.push(s));
   assert.match(said[1], /still scrolling/);
 });
+
+test('the driver runs when it is started through a link', () => {
+  const link = `${process.env.TMPDIR || '/tmp'}/drive-link-${process.pid}.mjs`;
+  fs.rmSync(link, { force: true });
+  fs.symlinkSync(fileURLToPath(new URL('./drive.mjs', import.meta.url)), link);
+  try {
+    const r = spawnSync(process.execPath, [link, '--help'], { encoding: 'utf8' });
+    assert.match(r.stdout, /dump/);
+  } finally { fs.rmSync(link, { force: true }); }
+});

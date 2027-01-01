@@ -341,6 +341,10 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Through a link (~/.claude/skills/drive is one) the path typed is not this file's own:
+// compare the real paths, or the driver runs and does nothing.
+export const isMain = (typed, self = import.meta.url) => { try { return Boolean(typed) && pathToFileURL(fs.realpathSync(typed)).href === self; } catch { return false; } };
+
+if (isMain(process.argv[1])) {
   process.exitCode = await main(process.argv.slice(2));
 }
